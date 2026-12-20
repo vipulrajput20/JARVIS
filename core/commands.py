@@ -1,3 +1,4 @@
+
 from core.smart_memory import (
     save_smart_memory,
     get_all_memories,
@@ -9,6 +10,8 @@ from automation.web_search import (
     search_web,
     format_search_results
 )
+
+from core.brain import summarize_search_results
 
 
 # =====================================
@@ -142,7 +145,7 @@ def forget_memory(key):
 
 
 # =====================================
-# WEB SEARCH COMMAND
+# AI POWERED WEB SEARCH
 # =====================================
 
 def web_search_command(query):
@@ -157,7 +160,11 @@ def web_search_command(query):
     if not results:
         return "Sorry, I couldn't find any results. Please try again."
 
-    return format_search_results(results)
+    print("\n[JARVIS AI] Analyzing search results...")
+
+    answer = summarize_search_results(query, results)
+
+    return answer
 
 
 # =====================================
