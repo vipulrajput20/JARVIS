@@ -227,38 +227,85 @@ class JarvisVoiceThread(QThread):
 
                 # WAKE WORD DETECTED
 
-                self.change_state("LISTENING")
+                print("\n[JARVIS] Conversation activated.")
 
                 self.change_state("SPEAKING")
                 speak("Yes, I'm listening.")
 
                 self.change_state("LISTENING")
 
-                # CAPTURE VOICE COMMAND
+                # CONTINUOUS CONVERSATION
 
-                user_input = listen()
+                while not self.stop_event.is_set():
 
-                if self.stop_event.is_set():
-                    break
+                    # CAPTURE VOICE
 
-                if not user_input:
+                    user_input = listen(self.stop_event)
 
-                    print(
-                        "\n[JARVIS] No voice command detected."
+                    if self.stop_event.is_set():
+                        break
+
+                    # NO SPEECH / TIMEOUT
+
+                    if not user_input:
+
+                        print(
+                            "\n[JARVIS] Conversation timed out."
+                        )
+
+                        self.change_state("IDLE")
+                        break
+
+                    user_text = user_input.lower().strip()
+
+                    # STOP LISTENING COMMAND
+
+                    stop_commands = [
+                        "stop listening",
+                        "stop listening jarvis",
+                        "go to sleep",
+                        "sleep jarvis",
+                        "jarvis sleep"
+                    ]
+
+                    if user_text in stop_commands:
+
+                        response = "Okay. I'll wait for you to call me."
+
+                        print("\nJARVIS:", response)
+
+                        self.change_state("SPEAKING")
+                        speak(response)
+
+                        self.change_state("IDLE")
+
+                        print(
+                            "\n[JARVIS] Returning to wake-word mode."
+                        )
+
+                        break
+
+                    # PROCESS COMMAND
+
+                    should_continue = process_command(
+                        user_input,
+                        self.change_state
                     )
 
-                    self.change_state("IDLE")
-                    continue
+                    if not should_continue:
 
-                # PROCESS COMMAND
+                        self.stop_event.set()
+                        break
 
-                should_continue = process_command(
-                    user_input,
-                    self.change_state
-                )
+                    # LISTEN AGAIN WITHOUT WAKE WORD
 
-                if not should_continue:
-                    break
+                    if not self.stop_event.is_set():
+
+                        print(
+                            "\n[JARVIS] Ready for your next question..."
+                        )
+
+                        self.change_state("LISTENING")
 
         except Exception as error:
 
