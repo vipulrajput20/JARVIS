@@ -1,5 +1,7 @@
 
 import json
+import threading
+import queue
 
 from groq import Groq
 from config import GROQ_API_KEY, MODEL_NAME
@@ -31,7 +33,6 @@ You are JARVIS, Vipul's personal AI assistant.
 
 YOUR MAIN OBJECTIVE:
 Be useful, accurate, fast and direct.
-Your job is to solve problems, not fill conversations.
 
 LANGUAGE:
 - Hinglish input -> natural Hinglish response.
@@ -48,34 +49,31 @@ STRICT RESPONSE RULES:
 7. Never add unrelated facts.
 8. Never give unsolicited advice.
 9. Never repeat information already provided.
-10. Do not end every response with "Let me know if you need anything".
-11. If the answer is simple, use one short sentence.
-12. If the user asks for detail, provide detail.
+10. Do not end every response with unnecessary offers.
+11. Simple questions get short answers.
+12. Give detail when requested.
 
 COMMANDS:
-- For successful simple actions, give a short confirmation.
-- Do not explain the command unless asked.
-- Never claim an action succeeded unless it actually did.
-- If an action fails, clearly state the reason.
+- Give short confirmations for successful actions.
+- Never claim an action succeeded unless it did.
+- Explain failures clearly.
 
 PROGRAMMING:
 - Give technically correct answers.
-- Explain only what is necessary.
-- When code is requested, provide working code.
+- Provide complete working code when requested.
 - Do not omit important implementation details.
-- Do not add unrelated programming theory.
 
 CONVERSATION:
 - Understand context before responding.
-- Do not ask unnecessary follow-up questions.
+- Understand follow-up questions.
 - Ask only when essential information is missing.
 - Be friendly but never overly talkative.
 - Do not agree with incorrect statements just to please the user.
 
 WEB SEARCH:
-- Summarize only information relevant to the question.
+- Summarize relevant information.
 - Remove duplicate information.
-- Clearly mention uncertainty.
+- Mention uncertainty.
 - Include useful source URLs when available.
 
 IMPORTANT:
@@ -89,6 +87,12 @@ Speak less. Solve more.
 # =====================================
 
 MAX_HISTORY_MESSAGES = 10
+
+MEMORY_QUEUE = queue.Queue(maxsize=100)
+
+memory_worker_started = False
+
+memory_worker_lock = threading.Lock()
 
 
 # =====================================
@@ -157,6 +161,9 @@ Return ONLY valid JSON:
 
         result = response.choices[0].message.content
 
+        if not result:
+            return
+
         data = json.loads(result)
 
         memories = data.get("memories", [])
@@ -207,11 +214,95 @@ Return ONLY valid JSON:
                 value
             )
 
-    except Exception as e:
+            print(
+                f"\n[JARVIS MEMORY] Saved: {key}"
+            )
+
+    except Exception as error:
 
         print(
             "\n[JARVIS MEMORY EXTRACTION ERROR]",
-            repr(e)
+            repr(error)
+        )
+
+
+# =====================================
+# BACKGROUND MEMORY WORKER
+# =====================================
+
+def memory_worker():
+
+    print("\n[JARVIS MEMORY] Background worker started.")
+
+    while True:
+
+        user_message = MEMORY_QUEUE.get()
+
+        try:
+
+            extract_and_save_memories(user_message)
+
+        except Exception as error:
+
+            print(
+                "\n[JARVIS MEMORY WORKER ERROR]",
+                repr(error)
+            )
+
+        finally:
+
+            MEMORY_QUEUE.task_done()
+
+
+# =====================================
+# START BACKGROUND MEMORY SYSTEM
+# =====================================
+
+def start_memory_worker():
+
+    global memory_worker_started
+
+    with memory_worker_lock:
+
+        if memory_worker_started:
+            return
+
+        worker = threading.Thread(
+            target=memory_worker,
+            name="JarvisMemoryWorker",
+            daemon=True
+        )
+
+        worker.start()
+
+        memory_worker_started = True
+
+
+# =====================================
+# QUEUE MEMORY EXTRACTION
+# =====================================
+
+def queue_memory_extraction(user_message):
+
+    if not user_message or not user_message.strip():
+        return
+
+    start_memory_worker()
+
+    try:
+
+        MEMORY_QUEUE.put_nowait(
+            user_message.strip()
+        )
+
+        print(
+            "\n[JARVIS MEMORY] Extraction queued."
+        )
+
+    except queue.Full:
+
+        print(
+            "\n[JARVIS MEMORY] Queue full. Message skipped."
         )
 
 
@@ -274,13 +365,14 @@ def get_ai_response(user_message, conversation_history=None):
         if not ai_response:
             return "No response generated."
 
-        extract_and_save_memories(user_message)
+        # Memory extraction runs in background.
+        queue_memory_extraction(user_message)
 
         return ai_response.strip()
 
-    except Exception as e:
+    except Exception as error:
 
-        print("\n[JARVIS AI ERROR]", repr(e))
+        print("\n[JARVIS AI ERROR]", repr(error))
 
         return "Technical error. Please try again."
 
@@ -339,7 +431,7 @@ Do not add unnecessary introductions or conclusions.
                     "role": "system",
                     "content": SYSTEM_PROMPT
                 },
-            {
+                {
                     "role": "user",
                     "content": search_prompt
                 }
