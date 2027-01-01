@@ -96,6 +96,128 @@ memory_worker_lock = threading.Lock()
 
 
 # =====================================
+# CONTEXTUAL INTELLIGENCE 2.0
+# =====================================
+
+def resolve_follow_up_query(user_message, conversation_history):
+
+    if not conversation_history:
+        return user_message
+
+    text = user_message.strip()
+
+    if not text:
+        return user_message
+
+    words = text.split()
+
+    follow_up_phrases = [
+        "aur",
+        "uska",
+        "iska",
+        "iske",
+        "iski",
+        "unka",
+        "what about",
+        "and what about",
+        "tell me more",
+        "explain more",
+        "more details",
+        "give example",
+        "example do",
+        "aur batao",
+        "aur samjhao",
+        "iska example",
+        "kitna hai",
+        "kitni hai",
+        "kab hai",
+        "kaise hai"
+    ]
+
+    lower_text = text.lower()
+
+    is_follow_up = (
+        len(words) <= 7
+        or any(
+            phrase in lower_text
+            for phrase in follow_up_phrases
+        )
+    )
+
+    if not is_follow_up:
+        return user_message
+
+    try:
+
+        recent_history = conversation_history[-MAX_HISTORY_MESSAGES:]
+
+        history_text = "\n".join(
+            f"{message['role']}: {message['content']}"
+            for message in recent_history
+        )
+
+        response = client.chat.completions.create(
+            model=MODEL_NAME,
+            messages=[
+                {
+                    "role": "system",
+                    "content": """
+You are JARVIS Context Resolver.
+
+Your job is to understand the latest user message
+using the previous conversation.
+
+RULES:
+
+1. Resolve incomplete follow-up questions.
+2. Preserve the user's actual intention.
+3. Do not invent missing information.
+4. Do not answer the question.
+5. Convert incomplete questions into complete standalone questions.
+6. If the latest question is already complete, return it unchanged.
+7. If context is insufficient, return the original question.
+8. Return ONLY the resolved question.
+9. Preserve the user's language.
+"""
+                },
+                {
+                    "role": "user",
+                    "content": f"""
+PREVIOUS CONVERSATION:
+
+{history_text}
+
+LATEST USER MESSAGE:
+
+{text}
+"""
+                }
+            ],
+            temperature=0,
+            max_tokens=150
+        )
+
+        resolved = response.choices[0].message.content
+
+        if resolved and resolved.strip():
+
+            resolved = resolved.strip()
+
+            print("\n[JARVIS CONTEXT]", resolved)
+
+            return resolved
+
+    except Exception as error:
+
+        print(
+            "\n[JARVIS CONTEXT ERROR]",
+            repr(error)
+        )
+
+    return user_message
+
+
+# =====================================
 # AUTOMATIC MEMORY EXTRACTION
 # =====================================
 
@@ -365,7 +487,6 @@ def get_ai_response(user_message, conversation_history=None):
         if not ai_response:
             return "No response generated."
 
-        # Memory extraction runs in background.
         queue_memory_extraction(user_message)
 
         return ai_response.strip()

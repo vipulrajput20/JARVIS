@@ -7,7 +7,11 @@ from PySide6.QtCore import QThread, Signal
 
 from interface.hologram import JarvisHologram
 
-from core.brain import get_ai_response
+from core.brain import (
+    get_ai_response,
+    resolve_follow_up_query
+)
+
 from core.voice import speak, stop_speaking
 
 from core.memory import (
@@ -25,10 +29,7 @@ from core.commands import (
 
 from automation.wake_word import WakeWordDetector
 
-from automation.speech_to_text import (
-    listen,
-    listen_for_interruption
-)
+from automation.speech_to_text import listen
 
 
 print("\n================================")
@@ -73,6 +74,8 @@ def should_search_web(user_input):
         "stock market", "share price",
         "exchange rate", "trending",
         "this week", "right now",
+        "gdp", "population", "president",
+        "prime minister", "who won",
 
         "aaj", "abhi", "taaza", "taza",
         "nayi news", "latest news",
@@ -90,48 +93,17 @@ def should_search_web(user_input):
 
 
 # =====================================
-# INTERRUPTIBLE SPEECH
+# NORMAL SPEECH
 # =====================================
 
 def speak_with_interruption(response):
 
-    monitor_stop = threading.Event()
-    ready_event = threading.Event()
+    # Temporarily disable microphone interruption monitoring.
+    # This prevents JARVIS from transcribing its own voice.
 
-    interruption_result = {
-        "text": ""
-    }
+    speak(str(response))
 
-    def monitor_microphone():
-
-        interruption_result["text"] = listen_for_interruption(
-            monitor_stop,
-            stop_speaking,
-            ready_event
-        )
-
-    monitor_thread = threading.Thread(
-        target=monitor_microphone,
-        daemon=True
-    )
-
-    monitor_thread.start()
-
-    # Wait until microphone is ready
-
-    ready_event.wait(timeout=3)
-
-    try:
-
-        speak(response)
-
-    finally:
-
-        monitor_stop.set()
-
-        monitor_thread.join(timeout=25)
-
-    return interruption_result["text"]
+    return ""
 
 
 # =====================================
@@ -165,7 +137,22 @@ def process_command(user_input, change_state):
 
         change_state("THINKING")
 
-        # STEP 1: MANUAL COMMANDS
+        resolved_input = resolve_follow_up_query(
+            current_input,
+            conversation_history
+        )
+
+        print(
+            "\n[JARVIS] User:",
+            current_input
+        )
+
+        if resolved_input != current_input:
+
+            print(
+                "[JARVIS] Resolved:",
+                resolved_input
+            )
 
         command_response = handle_command(current_input)
 
@@ -173,37 +160,26 @@ def process_command(user_input, change_state):
 
             response = command_response
 
-        # STEP 2: WEB SEARCH
-
-        elif should_search_web(current_input):
+        elif should_search_web(resolved_input):
 
             print("\n[JARVIS] Current information detected.")
 
-            response = web_search_command(current_input)
-
-        # STEP 3: NORMAL AI RESPONSE
+            response = web_search_command(resolved_input)
 
         else:
 
             response = get_ai_response(
-                current_input,
+                resolved_input,
                 conversation_history
             )
 
         print("\nJARVIS:", response)
 
-        # =================================
-        # SPEAK WITH INTERRUPTION MONITOR
-        # =================================
-
         change_state("SPEAKING")
 
-        interrupted_text = speak_with_interruption(
-            str(response)
-        )
+        speak_with_interruption(response)
 
-        # SAVE CURRENT CONVERSATION
-
+        # Save conversation.
         save_message("user", current_input)
         save_message("assistant", str(response))
 
@@ -218,21 +194,6 @@ def process_command(user_input, change_state):
         })
 
         conversation_history = conversation_history[-20:]
-
-        # =================================
-        # PROCESS INTERRUPTED COMMAND
-        # =================================
-
-        if interrupted_text:
-
-            print(
-                "\n[JARVIS] Processing interruption:",
-                interrupted_text
-            )
-
-            current_input = interrupted_text
-
-            continue
 
         change_state("IDLE")
 
@@ -285,6 +246,10 @@ class JarvisVoiceThread(QThread):
 
             print("\n[JARVIS] Voice assistant is ready!")
 
+            # =====================================
+            # CONTINUOUS WAKE WORD LOOP
+            # =====================================
+
             while not self.stop_event.is_set():
 
                 detected = detector.wait_for_wake_word(
@@ -303,6 +268,10 @@ class JarvisVoiceThread(QThread):
                 speak("Yes, I'm listening.")
 
                 self.change_state("LISTENING")
+
+                # =====================================
+                # CONVERSATION LOOP
+                # =====================================
 
                 while not self.stop_event.is_set():
 

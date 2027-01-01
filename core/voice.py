@@ -31,7 +31,10 @@ class JarvisVoice:
                 self.engine.setProperty("rate", 170)
                 self.engine.setProperty("volume", 1.0)
 
-                print("[JARVIS TTS] Speaking:", str(text)[:80])
+                print(
+                    "[JARVIS TTS] Speaking:",
+                    str(text)[:80]
+                )
 
                 self.engine.say(str(text))
 
@@ -52,11 +55,16 @@ class JarvisVoice:
 
                 self.engine.endLoop()
 
-                print("[JARVIS TTS] Completed.")
+                if not self.stop_event.is_set():
+
+                    print("[JARVIS TTS] Completed.")
 
             except Exception as error:
 
-                print("[JARVIS TTS ERROR]", repr(error))
+                print(
+                    "[JARVIS TTS ERROR]",
+                    repr(error)
+                )
 
                 try:
 
@@ -80,7 +88,9 @@ class JarvisVoice:
             self.stop_event.set()
 
 
-# Global voice assistant
+# =====================================
+# GLOBAL VOICE ASSISTANT
+# =====================================
 
 jarvis_voice = JarvisVoice()
 
